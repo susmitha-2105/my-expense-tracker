@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Saver Expense Manager</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary: #6c5ce7; --success: #00b894; --danger: #ff7675; --gold: #f1c40f; --dark: #2d3436;
+        }
+        body { font-family: 'Poppins', sans-serif; background: #0f0c29; background: linear-gradient(to right, #24243e, #302b63, #0f0c29); min-height: 100vh; display: flex; justify-content: center; padding: 20px; color: #333; }
+        .container { background: white; padding: 2rem; border-radius: 24px; width: 100%; max-width: 480px; box-shadow: 0 20px 50px rgba(0,0,0,0.3); }
+        
+        /* Dashboard Styling */
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 20px; }
+        .stat-box { padding: 15px; border-radius: 15px; text-align: center; color: white; }
+        .bg-income { background: var(--primary); }
+        .bg-savings { background: var(--gold); color: #000; font-weight: bold; border: 2px solid #e1b12c; }
+        .stat-val { font-size: 1.4rem; font-weight: 800; }
+        
+        .last-month-box { background: #f1f2f6; padding: 10px; border-radius: 12px; margin-bottom: 20px; font-size: 0.85rem; border: 1px dashed #ccc; }
+
+        input, select, button { width: 100%; padding: 12px; margin: 8px 0; border: 2px solid #eee; border-radius: 10px; box-sizing: border-box; }
+        .add-btn { background: var(--success); color: white; border: none; cursor: pointer; font-weight: bold; }
+        
+        .expense-item { background: #fff; padding: 12px; margin-bottom: 8px; display: flex; justify-content: space-between; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-left: 5px solid var(--primary); }
+        .delete-btn { color: var(--danger); cursor: pointer; font-weight: bold; margin-left: 10px; }
+        
+        #chart-area { height: 180px; margin-bottom: 20px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2 style="text-align: center; margin-top: 0;">💰 Finance Tracker</h2>
+
+    <div style="margin-bottom: 20px;">
+        <label style="font-size: 0.8rem; font-weight: bold;">Set Monthly Income/Budget (₹)</label>
+        <input type="number" id="monthly-income" placeholder="Enter Income" onchange="updateUI()">
+    </div>
+
+    <div class="stats-grid">
+        <div class="stat-box bg-income">
+            <div style="font-size: 0.7rem;">TOTAL EXPENSE</div>
+            <div class="stat-val" id="total-expense">₹0</div>
+        </div>
+        <div class="stat-box bg-savings">
+            <div style="font-size: 0.7rem;">CURRENT SAVINGS</div>
+            <div class="stat-val" id="total-savings">₹0</div>
+        </div>
+    </div>
+
+    <div class="last-month-box" id="last-month-summary">
+        <strong>Last Month:</strong> Loading history...
+    </div>
+
+    <div id="chart-area"><canvas id="expenseChart"></canvas></div>
+
+    <form id="expense-form">
+        <input type="text" id="name" placeholder="Expense name" required>
+        <div style="display: flex; gap: 10px;">
+            <input type="number" id="amount" placeholder="Amount ₹" required>
+            <select id="category">
+                <option value="Food">Food</option>
+                <option value="Bills">Bills</option>
+                <option value="Rent">Rent</option>
+                <option value="Fun">Fun</option>
+            </select>
+        </div>
+        <button type="submit" class="add-btn">+ Add Transaction</button>
+    </form>
+
+    <ul id="expense-list"></ul>
+    
+    <button onclick="closeMonth()" style="background: #2d3436; color: white; font-size: 0.7rem;">Finish Month & Save History</button>
+</div>
+
+<script>
+    let expenses = JSON.parse(localStorage.getItem('expenses_v4')) || [];
+    let income = localStorage.getItem('monthly_income') || 0;
+    let lastMonth = JSON.parse(localStorage.getItem('last_month_data')) || { expense: 0, savings: 0 };
+    let myChart;
+
+    document.getElementById('monthly-income').value = income;
+
+    function initChart() {
+        const ctx = document.getElementById('expenseChart').getContext('2d');
+        myChart = new Chart(ctx, {
+            type: 'doughnut',
+            data: { labels: [], datasets: [{ data: [], backgroundColor: ['#6c5ce7', '#00b894', '#f1c40f', '#ff7675'] }] },
+            options: { cutout: '75%', plugins: { legend: { display: false } } }
+        });
+    }
+
+    function updateUI() {
+        income = document.getElementById('monthly-income').value;
+        localStorage.setItem('monthly_income', income);
+
+        const list = document.getElementById('expense-list');
+        list.innerHTML = '';
+        let totalExp = 0;
+        const summary = {};
+
+        expenses.forEach((item, index) => {
+            totalExp += parseFloat(item.amount);
+            summary[item.category] = (summary[item.category] || 0) + parseFloat(item.amount);
+            
+            const li = document.createElement('li');
+            li.className = 'expense-item';
+            li.innerHTML = `<div><b>${item.name}</b><br><small>${item.category}</small></div>
+                            <div>₹${item.amount} <span class="delete-btn" onclick="deleteEx(${index})">×</span></div>`;
+            list.appendChild(li);
+        });
+
+        const savings = income - totalExp;
+        document.getElementById('total-expense').innerText = `₹${totalExp.toLocaleString('en-IN')}`;
+        document.getElementById('total-savings').innerText = `₹${savings.toLocaleString('en-IN')}`;
+        
+        // Highlight logic
+        const savingsBox = document.querySelector('.bg-savings');
+        savingsBox.style.background = savings < 0 ? "#ff7675" : "#f1c40f";
+
+        document.getElementById('last-month-summary').innerHTML = 
+            `📅 <b>Last Month:</b> Spent ₹${lastMonth.expense.toLocaleString('en-IN')} | Saved ₹${lastMonth.savings.toLocaleString('en-IN')}`;
+
+        myChart.data.labels = Object.keys(summary);
+        myChart.data.datasets[0].data = Object.values(summary);
+        myChart.update();
+        
+        localStorage.setItem('expenses_v4', JSON.stringify(expenses));
+    }
+
+    document.getElementById('expense-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        expenses.push({
+            name: document.getElementById('name').value,
+            amount: document.getElementById('amount').value,
+            category: document.getElementById('category').value
+        });
+        updateUI();
+        e.target.reset();
+    });
+
+    function deleteEx(i) { expenses.splice(i, 1); updateUI(); }
+
+    function closeMonth() {
+        if(confirm("Ready to archive this month? It will clear current list and save to history.")) {
+            let totalExp = expenses.reduce((sum, item) => sum + parseFloat(item.amount), 0);
+            lastMonth = { expense: totalExp, savings: income - totalExp };
+            localStorage.setItem('last_month_data', JSON.stringify(lastMonth));
+            expenses = [];
+            updateUI();
+        }
+    }
+
+    initChart();
+    updateUI();
+</script>
+</body>
+</html>
